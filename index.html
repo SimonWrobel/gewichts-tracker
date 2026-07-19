@@ -103,11 +103,17 @@
     const data = await res.json();
     const rows = data.values || [];
     allRowsCache = rows;
-
-    const tableRows = rows.slice().reverse().slice(0, 10);
+  
+    // Nach echtem Datum sortieren, dann die letzten 10 Tage anzeigen
+    const sortedRows = rows
+      .filter(r => r[0] && r[1] && parseDate(r[0]))
+      .slice()
+      .sort((a, b) => parseDate(a[0]) - parseDate(b[0]));
+  
+    const tableRows = sortedRows.slice(-10).reverse();
     const tbody = document.querySelector('#history tbody');
     tbody.innerHTML = tableRows.map(r => `<tr><td>${r[0]}</td><td>${r[1]} kg</td></tr>`).join('');
-
+  
     populateYearSelectors(rows);
     drawChart(rows);
   }
