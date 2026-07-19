@@ -140,7 +140,8 @@
     fromSelect.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
     toSelect.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
 
-    const defaultFrom = years[Math.max(0, years.length - 5)];
+    const currentYear = new Date().getFullYear();
+    const defaultFrom = years.includes(currentYear) ? currentYear : years[years.length - 1];
     const defaultTo = years[years.length - 1];
 
     fromSelect.value = years.includes(Number(prevFrom)) ? prevFrom : defaultFrom;
