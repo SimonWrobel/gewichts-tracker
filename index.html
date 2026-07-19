@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Gewichts-Tracker</title>
 <style>
-  body { font-family: sans-serif; max-width: 400px; margin: 20px auto; padding: 0 15px; }
+  body { font-family: sans-serif; max-width: 500px; margin: 20px auto; padding: 0 15px; }
   input, button { font-size: 16px; padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; }
   button { background: #4285f4; color: white; border: none; border-radius: 5px; cursor: pointer; }
   table { width: 100%; border-collapse: collapse; margin-top: 20px; }
   td, th { padding: 8px; border-bottom: 1px solid #ddd; text-align: left; }
   #status { color: #555; font-size: 14px; margin-top: 10px; }
+  #chartWrap { margin-top: 25px; }
 </style>
 </head>
 <body>
@@ -23,10 +24,16 @@
   <input type="number" id="weightInput" step="0.1" placeholder="Gewicht in kg">
   <button id="saveBtn">Speichern</button>
   <div id="status"></div>
+
+  <div id="chartWrap">
+    <canvas id="weightChart"></canvas>
+  </div>
+
   <table id="history"><tbody></tbody></table>
 </div>
 
 <script src="https://accounts.google.com/gsi/client"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
   const CLIENT_ID = '168660711187-o8cipc6it3d2c96ls5hv3tac07vr79d8.apps.googleusercontent.com';
   const SPREADSHEET_ID = '1ttnJsQYDAvh5kb6PIx0XRhfbaVlELQWdSpQG-AhvdLY';
@@ -35,6 +42,7 @@
 
   let accessToken = null;
   let tokenClient;
+  let weightChartInstance = null;
 
   window.onload = () => {
     document.getElementById('dateInput').valueAsDate = new Date();
@@ -80,9 +88,79 @@
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${SHEET_NAME}!A:B`;
     const res = await fetch(url, { headers: { 'Authorization': `Bearer ${accessToken}` } });
     const data = await res.json();
-    const rows = (data.values || []).slice().reverse().slice(0, 10);
+    const rows = data.values || [];
+
+    // Tabelle: letzte 10 Einträge
+    const tableRows = rows.slice().reverse().slice(0, 10);
     const tbody = document.querySelector('#history tbody');
-    tbody.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]} kg</td></tr>`).join('');
+    tbody.innerHTML = tableRows.map(r => `<tr><td>${r[0]}</td><td>${r[1]} kg</td></tr>`).join('');
+
+    drawChart(rows);
+  }
+
+  function drawChart(rows) {
+    // Nach Jahr gruppieren, Schlüssel je Eintrag = "MM-TT"
+    const byYear = {};
+    rows.forEach(([dateStr, weightStr]) => {
+      if (!dateStr || !weightStr) return;
+      const d = new Date(dateStr);
+      if (isNaN(d)) return;
+      const year = d.getFullYear();
+      const monthDay = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const weight = parseFloat(weightStr.toString().replace(',', '.'));
+      if (isNaN(weight)) return;
+      if (!byYear[year]) byYear[year] = {};
+      byYear[year][monthDay] = weight;
+    });
+
+    const years = Object.keys(byYear).map(Number).sort((a, b) => a - b);
+    const lastFiveYears = years.slice(-5);
+
+    // Alle Tage eines Jahres als Labels (Schaltjahr als Referenz, damit 29.02. mit drin ist)
+    const labels = [];
+    const refYear = 2024;
+    for (let m = 0; m < 12; m++) {
+      const daysInMonth = new Date(refYear, m + 1, 0).getDate();
+      for (let day = 1; day <= daysInMonth; day++) {
+        labels.push(String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0'));
+      }
+    }
+
+    const colors = ['#4285f4', '#ea4335', '#fbbc05', '#34a853', '#9c27b0'];
+
+    const datasets = lastFiveYears.map((year, i) => ({
+      label: String(year),
+      data: labels.map(md => byYear[year][md] ?? null),
+      borderColor: colors[i % colors.length],
+      backgroundColor: 'transparent',
+      spanGaps: true,
+      tension: 0.2,
+      pointRadius: 0,
+      borderWidth: 2
+    }));
+
+    const displayLabels = labels.map(l => {
+      const [m, d] = l.split('-');
+      return d + '.' + m + '.';
+    });
+
+    const ctx = document.getElementById('weightChart').getContext('2d');
+    if (weightChartInstance) weightChartInstance.destroy();
+    weightChartInstance = new Chart(ctx, {
+      type: 'line',
+      data: { labels: displayLabels, datasets },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { ticks: { maxTicksLimit: 12, autoSkip: true } },
+          y: { title: { display: true, text: 'kg' } }
+        },
+        plugins: {
+          legend: { position: 'top' }
+        }
+      }
+    });
   }
 
   function setStatus(msg) {
