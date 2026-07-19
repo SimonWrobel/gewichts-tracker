@@ -6,12 +6,14 @@
 <title>Gewichts-Tracker</title>
 <style>
   body { font-family: sans-serif; max-width: 500px; margin: 20px auto; padding: 0 15px; }
-  input, button { font-size: 16px; padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; }
+  input, button, select { font-size: 16px; padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; }
   button { background: #4285f4; color: white; border: none; border-radius: 5px; cursor: pointer; }
   table { width: 100%; border-collapse: collapse; margin-top: 20px; }
   td, th { padding: 8px; border-bottom: 1px solid #ddd; text-align: left; }
   #status { color: #555; font-size: 14px; margin-top: 10px; }
   #chartWrap { margin-top: 25px; }
+  .yearFilter { display: flex; gap: 10px; align-items: center; margin-top: 15px; }
+  .yearFilter label { font-size: 14px; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -24,6 +26,13 @@
   <input type="number" id="weightInput" step="0.1" placeholder="Gewicht in kg">
   <button id="saveBtn">Speichern</button>
   <div id="status"></div>
+
+  <div class="yearFilter">
+    <label for="yearFrom">Von</label>
+    <select id="yearFrom"></select>
+    <label for="yearTo">Bis</label>
+    <select id="yearTo"></select>
+  </div>
 
   <div id="chartWrap">
     <canvas id="weightChart"></canvas>
@@ -43,6 +52,7 @@
   let accessToken = null;
   let tokenClient;
   let weightChartInstance = null;
+  let allRowsCache = [];
 
   window.onload = () => {
     document.getElementById('dateInput').valueAsDate = new Date();
@@ -55,6 +65,9 @@
         loadHistory();
       }
     });
+
+    document.getElementById('yearFrom').onchange = () => drawChart(allRowsCache);
+    document.getElementById('yearTo').onchange = () => drawChart(allRowsCache);
   };
 
   document.getElementById('authBtn').onclick = () => tokenClient.requestAccessToken();
@@ -89,23 +102,57 @@
     const res = await fetch(url, { headers: { 'Authorization': `Bearer ${accessToken}` } });
     const data = await res.json();
     const rows = data.values || [];
+    allRowsCache = rows;
 
-    // Tabelle: letzte 10 Einträge
     const tableRows = rows.slice().reverse().slice(0, 10);
     const tbody = document.querySelector('#history tbody');
     tbody.innerHTML = tableRows.map(r => `<tr><td>${r[0]}</td><td>${r[1]} kg</td></tr>`).join('');
 
+    populateYearSelectors(rows);
     drawChart(rows);
   }
 
+  function getYearsFromRows(rows) {
+    const years = new Set();
+    rows.forEach(([dateStr]) => {
+      const d = new Date(dateStr);
+      if (!isNaN(d)) years.add(d.getFullYear());
+    });
+    return Array.from(years).sort((a, b) => a - b);
+  }
+
+  function populateYearSelectors(rows) {
+    const years = getYearsFromRows(rows);
+    if (years.length === 0) return;
+
+    const fromSelect = document.getElementById('yearFrom');
+    const toSelect = document.getElementById('yearTo');
+
+    const prevFrom = fromSelect.value;
+    const prevTo = toSelect.value;
+
+    fromSelect.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+    toSelect.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+
+    // Standard: letzte 5 Jahre, oder vorherige Auswahl beibehalten falls vorhanden
+    const defaultFrom = years[Math.max(0, years.length - 5)];
+    const defaultTo = years[years.length - 1];
+
+    fromSelect.value = years.includes(Number(prevFrom)) ? prevFrom : defaultFrom;
+    toSelect.value = years.includes(Number(prevTo)) ? prevTo : defaultTo;
+  }
+
   function drawChart(rows) {
-    // Nach Jahr gruppieren, Schlüssel je Eintrag = "MM-TT"
+    const fromYear = Number(document.getElementById('yearFrom').value);
+    const toYear = Number(document.getElementById('yearTo').value);
+
     const byYear = {};
     rows.forEach(([dateStr, weightStr]) => {
       if (!dateStr || !weightStr) return;
       const d = new Date(dateStr);
       if (isNaN(d)) return;
       const year = d.getFullYear();
+      if (year < fromYear || year > toYear) return;
       const monthDay = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       const weight = parseFloat(weightStr.toString().replace(',', '.'));
       if (isNaN(weight)) return;
@@ -114,9 +161,7 @@
     });
 
     const years = Object.keys(byYear).map(Number).sort((a, b) => a - b);
-    const lastFiveYears = years.slice(-5);
 
-    // Alle Tage eines Jahres als Labels (Schaltjahr als Referenz, damit 29.02. mit drin ist)
     const labels = [];
     const refYear = 2024;
     for (let m = 0; m < 12; m++) {
@@ -126,9 +171,9 @@
       }
     }
 
-    const colors = ['#4285f4', '#ea4335', '#fbbc05', '#34a853', '#9c27b0'];
+    const colors = ['#4285f4', '#ea4335', '#fbbc05', '#34a853', '#9c27b0', '#00acc1', '#ff7043'];
 
-    const datasets = lastFiveYears.map((year, i) => ({
+    const datasets = years.map((year, i) => ({
       label: String(year),
       data: labels.map(md => byYear[year][md] ?? null),
       borderColor: colors[i % colors.length],
