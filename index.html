@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gewichts-Tracker</title>
+<style>
+  body { font-family: sans-serif; max-width: 400px; margin: 20px auto; padding: 0 15px; }
+  input, button { font-size: 16px; padding: 10px; margin: 5px 0; width: 100%; box-sizing: border-box; }
+  button { background: #4285f4; color: white; border: none; border-radius: 5px; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+  td, th { padding: 8px; border-bottom: 1px solid #ddd; text-align: left; }
+  #status { color: #555; font-size: 14px; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<h2>Gewichts-Tracker</h2>
+<button id="authBtn">Mit Google anmelden</button>
+
+<div id="appArea" style="display:none;">
+  <input type="date" id="dateInput">
+  <input type="number" id="weightInput" step="0.1" placeholder="Gewicht in kg">
+  <button id="saveBtn">Speichern</button>
+  <div id="status"></div>
+  <table id="history"><tbody></tbody></table>
+</div>
+
+<script src="https://accounts.google.com/gsi/client"></script>
+<script>
+  const CLIENT_ID = '168660711187-o8cipc6it3d2c96ls5hv3tac07vr79d8.apps.googleusercontent.com';
+  const SPREADSHEET_ID = '1ttnJsQYDAvh5kb6PIx0XRhfbaVlELQWdSpQG-AhvdLY';
+  const SHEET_NAME = 'Tracker';
+  const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
+
+  let accessToken = null;
+  let tokenClient;
+
+  window.onload = () => {
+    document.getElementById('dateInput').valueAsDate = new Date();
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: SCOPES,
+      callback: (resp) => {
+        accessToken = resp.access_token;
+        document.getElementById('appArea').style.display = 'block';
+        loadHistory();
+      }
+    });
+  };
+
+  document.getElementById('authBtn').onclick = () => tokenClient.requestAccessToken();
+
+  document.getElementById('saveBtn').onclick = async () => {
+    const date = document.getElementById('dateInput').value;
+    const weight = document.getElementById('weightInput').value;
+    if (!date || !weight) { setStatus('Bitte Datum und Gewicht eingeben.'); return; }
+
+    setStatus('Speichere...');
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${SHEET_NAME}!A:B:append?valueInputOption=USER_ENTERED`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ values: [[date, weight]] })
+    });
+
+    if (res.ok) {
+      setStatus('Gespeichert ✓');
+      document.getElementById('weightInput').value = '';
+      loadHistory();
+    } else {
+      setStatus('Fehler beim Speichern.');
+    }
+  };
+
+  async function loadHistory() {
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${SHEET_NAME}!A:B`;
+    const res = await fetch(url, { headers: { 'Authorization': `Bearer ${accessToken}` } });
+    const data = await res.json();
+    const rows = (data.values || []).slice().reverse().slice(0, 10);
+    const tbody = document.querySelector('#history tbody');
+    tbody.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]} kg</td></tr>`).join('');
+  }
+
+  function setStatus(msg) {
+    document.getElementById('status').textContent = msg;
+  }
+</script>
+</body>
+</html>
